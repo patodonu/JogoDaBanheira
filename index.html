@@ -15,16 +15,16 @@ canvas{display:block;width:100%;height:100%;touch-action:manipulation;cursor:poi
 #caixa{position:relative;box-sizing:border-box;max-width:340px;width:100%;max-height:100%;overflow:auto;padding:48px 20px 24px;border-radius:16px;background:#fff;color:#12344d;text-align:center}
 #caixa img{height:130px;max-width:100%}
 #caixa h2{margin:12px 0;font-size:22px}
-#caixa a{display:inline-block;padding:14px 20px;border-radius:30px;background:#b3202c;color:#fff;font-weight:bold;text-decoration:none}
-#contagem,#fechar{position:absolute;top:10px;right:12px}
-#fechar{width:34px;height:34px;border:0;border-radius:50%;background:#12344d;color:#fff;font-size:22px;cursor:pointer}
+#caixa a{display:inline-block;padding:14px 20px;border-radius:30px;background:#1b7f3b;color:#fff;font-weight:bold;text-decoration:none}
+#contagem{position:absolute;top:10px;right:12px}
+#fechar{display:block;margin:12px auto 0;padding:12px 18px;border:0;border-radius:30px;background:#c62828;color:#fff;font:bold 15px system-ui,sans-serif;cursor:pointer}
 #menu{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#8fd3f4;font-family:system-ui,sans-serif;color:#12344d}
 #menu[hidden]{display:none}
 #menu img{height:160px}
 #menu h1{margin:0;font-size:32px;text-align:center}
 #menu button,#menu a{box-sizing:border-box;width:240px;padding:16px;border:0;border-radius:32px;font:bold 20px system-ui,sans-serif;text-align:center;text-decoration:none;cursor:pointer}
 #jogar{background:#ffd21f;color:#12344d}
-#menu a{background:#b3202c;color:#fff}
+#menu a{background:#1b7f3b;color:#fff}
 </style>
 </head>
 <body>
@@ -36,11 +36,11 @@ canvas{display:block;width:100%;height:100%;touch-action:manipulation;cursor:poi
 <div id="aviso" hidden role="dialog" aria-modal="true" aria-labelledby="titulo">
   <div id="caixa">
     <span id="contagem" aria-live="polite"></span>
-    <button id="fechar" aria-label="Fechar" hidden>×</button>
-    <img id="retrato" alt="Pato machucado">
+        <img id="retrato" alt="Pato machucado">
     <h2 id="titulo">Você machucou tanto o pato!</h2>
     <p>Agora ele vai precisar de uma harmonização facial. Conheça o projeto <b>Harmonização Facial do Pato</b>.</p>
     <a href="https://sites.google.com/view/harmonizao-patodonu" target="_blank" rel="noopener">Ajudar o pato</a>
+    <button id="fechar" hidden>Não quero ajudar o pato</button>
   </div>
 </div>
 <div id="menu">
@@ -75,6 +75,7 @@ const FALAS = {
 // ===== Ajustes de som =====
 const VOL = {voz: 1, efeitos: .5, musica: .16};
 const ATRASO_VOZ = 0;     // segundos entre o impacto e a voz
+const TURBO = 1.7;        // quanto a banheira acelera nas tentativas difíceis
 const CENA_MINIMA = 1.6;  // duração mínima do resultado na tela
 
 const $ = id => document.getElementById(id);
@@ -238,10 +239,10 @@ function mostrarAviso(){
   let resta = 5;
   $('retrato').src = fotoChao.src;
   aviso.hidden = false; fechar.hidden = true;
-  contagem.textContent = "Fechar em " + resta + "s";
+  contagem.textContent = "Aguarde " + resta + "s";
   const relogio = setInterval(()=>{
     resta--;
-    contagem.textContent = "Fechar em " + resta + "s";
+    contagem.textContent = "Aguarde " + resta + "s";
     if (!resta) { clearInterval(relogio); contagem.textContent = ""; fechar.hidden = false; }
   }, 1000);
 }
@@ -306,7 +307,9 @@ function desenharLegenda(){
 }
 function quadro(agora){
   const dt = Math.max(0, Math.min((agora - antes) / 1000, .033)); antes = agora;
-  const raio = 65, vel = Math.min(W * .35 + pontos * 25, W * .9);
+  // Tentativas terminadas em 8, 9 ou 0 (a partir da 10ª): banheira mais rápida
+  const n = tentativas + 1, dificil = n >= 10 && [8, 9, 0].includes(n % 10);
+  const raio = 65, vel = Math.min(W * .35 + pontos * 25, W * .9) * (dificil ? TURBO : 1);
   if (!pato.fim) {
     buracoX += dir * vel * dt;
     if (buracoX > W - raio) { buracoX = W - raio; dir = -1; }
