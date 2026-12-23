@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pato na banheira</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#8fd3f4}
+canvas{display:block;width:100%;height:100%;touch-action:manipulation;cursor:pointer;user-select:none}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Toque ou aperte espaço para soltar o pato"></canvas>
+<script>
+// Um texto por áudio: mude a quantidade aqui se adicionar ou remover arquivos
+const ACERTOS = Array(6).fill("Acertou!");
+const ERROS = Array(9).fill("Errou!");
+
+const c = document.getElementById('c'), g = c.getContext('2d');
+let W, H, chao, t = 0, antes = 0, pato, buracoX = 0, dir = 1, pontos = 0, tentativas = 0, msg = "Toque para soltar o pato";
+
+function ajustar(){
+  const r = devicePixelRatio || 1;
+  W = innerWidth; H = innerHeight; chao = H * .8;
+  c.width = W * r; c.height = H * r; g.setTransform(r,0,0,r,0,0);
+  novoPato();
+}
+function novoPato(){ pato = {y: H * .18, v: 0, caindo: false, fim: 0, dentro: false}; }
+
+// Áudio: tenta audio/acerto1.mp3 ... audio/erro9.mp3
+const som = new Audio();
+let liberado = false;
+function liberarSom(){
+  if (liberado) return;
+  liberado = true;
+  som.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";
+  som.play().catch(()=>{});
+  if (window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+}
+function tocar(tipo, lista){
+  const i = Math.floor(Math.random() * lista.length);
+  msg = lista[i];
+  som.src = "audio/" + tipo + (i + 1) + ".mp3";
+  som.play().catch(()=>{
+    if (!window.speechSynthesis) return;
+    const f = new SpeechSynthesisUtterance(lista[i]);
+    f.lang = "pt-BR"; speechSynthesis.cancel(); speechSynthesis.speak(f);
+  });
+}
+
+function soltar(){
+  liberarSom();
+  if (!pato.caindo && !pato.fim) { pato.caindo = true; msg = ""; }
+}
+c.addEventListener('pointerdown', soltar);
+addEventListener('keydown', e => { if (e.code === 'Space' && !e.repeat) { e.preventDefault(); soltar(); } });
+
+function elipse(x,y,rx,ry,cor){ g.fillStyle = cor; g.beginPath(); g.ellipse(x,y,rx,ry,0,0,7); g.fill(); }
+// Se existir um pato.png ao lado do index.html, ele é usado no lugar do desenho
+const foto = new Image(); foto.src = "pato.png";
+function desenharPato(x,y){
+  if (foto.complete && foto.naturalWidth) {
+    const k = 110 / Math.max(foto.naturalWidth, foto.naturalHeight);
+    const w = foto.naturalWidth * k, h = foto.naturalHeight * k;
+    g.drawImage(foto, x - w/2, y + 24 - h, w, h); return;
+  }
+  elipse(x, y, 34, 24, '#ffd21f');
+  elipse(x+16, y-27, 20, 19, '#ffd21f');
+  elipse(x+39, y-23, 13, 7, '#f57c00');
+  elipse(x+22, y-32, 3.5, 3.5, '#222');
+  elipse(x-6, y+2, 17, 11, '#f2b705');
+}
+
+function desenharBanheira(x){
+  const topo = chao - 34;
+  elipse(x-42, chao+12, 9, 9, '#d9a520'); elipse(x+42, chao+12, 9, 9, '#d9a520');
+  g.fillStyle = '#fff'; g.strokeStyle = '#5b7f99'; g.lineWidth = 3;
+  g.beginPath(); g.moveTo(x-60, topo); g.lineTo(x+60, topo);
+  g.quadraticCurveTo(x+58, chao+10, x+30, chao+10); g.lineTo(x-30, chao+10);
+  g.quadraticCurveTo(x-58, chao+10, x-60, topo); g.fill(); g.stroke();
+  g.beginPath(); g.roundRect(x-67, topo-7, 134, 11, 5); g.fill(); g.stroke();
+  for (const [dx,rr] of [[-52,9],[-39,12],[-25,8],[34,8],[48,11]]) elipse(x+dx, topo-9, rr, rr, '#eefaff');
+}
+
+function quadro(agora){
+  const dt = Math.min((agora - antes) / 1000, .033); antes = agora;
+  const raio = 65, vel = Math.min(W * .35 + pontos * 25, W * .9);
+  if (!pato.fim) {
+    buracoX += dir * vel * dt;
+    if (buracoX > W - raio) { buracoX = W - raio; dir = -1; }
+    if (buracoX < raio) { buracoX = raio; dir = 1; }
+  }
+  if (pato.caindo) {
+    pato.v += H * 2.2 * dt; pato.y += pato.v * dt;
+    if (pato.y >= chao - 24) {
+      pato.caindo = false; tentativas++; pato.fim = 1.6;
+      pato.dentro = Math.abs(W/2 - buracoX) < raio - 20;
+      pato.y = chao - 24;
+      if (pato.dentro) { pontos++; tocar("acerto", ACERTOS); } else tocar("erro", ERROS);
+    }
+  } else if (pato.fim) {
+    if (pato.dentro) pato.y = Math.min(pato.y + 40 * dt, chao - 18);
+    pato.fim -= dt;
+    if (pato.fim <= 0) novoPato();
+  }
+
+  g.fillStyle = '#8fd3f4'; g.fillRect(0,0,W,H);
+  g.fillStyle = '#4f9d45'; g.fillRect(0,chao,W,H-chao);
+  if (pato.dentro) { desenharPato(W/2, pato.y); desenharBanheira(buracoX); }
+  else { desenharBanheira(buracoX); desenharPato(W/2, pato.y); }
+
+  g.fillStyle = '#12344d'; g.textAlign = 'center';
+  g.font = 'bold 22px system-ui, sans-serif';
+  g.fillText("Acertos: " + pontos + " de " + tentativas, W/2, 38);
+  g.font = 'bold 26px system-ui, sans-serif';
+  g.fillText(msg, W/2, H * .4, W - 24);
+  requestAnimationFrame(quadro);
+}
+addEventListener('resize', ajustar);
+ajustar(); buracoX = W * .2;
+requestAnimationFrame(quadro);
+</script>
+</body>
+</html>
