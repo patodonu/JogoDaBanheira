@@ -27,6 +27,12 @@ canvas{display:block;width:100%;height:100%;touch-action:manipulation;cursor:poi
 #menu a{background:#1b7f3b;color:#fff}
 #toasty{position:fixed;right:0;bottom:0;max-width:45vw;max-height:35vh;pointer-events:none;visibility:hidden;transform:translate(100%,20%);transition:transform .18s ease-out,visibility 0s .18s}
 #toasty.surge{visibility:visible;transform:none;transition:transform .18s ease-out}
+#xis{position:absolute;top:10px;right:12px;width:36px;height:36px;border:0;border-radius:50%;background:#12344d;color:#fff;font-size:24px;cursor:pointer}
+#xis[hidden]{display:none}
+#caixa{box-shadow:0 10px 30px rgba(0,0,0,.3)}
+#caixa a,#fechar,#xis,#menu button,#menu a{box-shadow:0 4px 8px rgba(18,52,77,.25)}
+#menu img,#caixa img,#toasty{filter:drop-shadow(0 4px 5px rgba(18,52,77,.3))}
+#botoes button{box-shadow:0 3px 7px rgba(18,52,77,.25)}
 </style>
 </head>
 <body>
@@ -42,6 +48,7 @@ canvas{display:block;width:100%;height:100%;touch-action:manipulation;cursor:poi
     <h2 id="titulo">Você machucou tanto o pato!</h2>
     <p>Agora ele vai precisar de uma harmonização facial. Conheça o projeto <b>Harmonização Facial do Pato</b>.</p>
     <a href="https://sites.google.com/view/harmonizao-patodonu" target="_blank" rel="noopener">Ajudar o pato</a>
+    <button id="xis" aria-label="Fechar" hidden>×</button>
     <button id="fechar" hidden>Não quero ajudar o pato</button>
   </div>
 </div>
@@ -265,14 +272,15 @@ function mostrarAviso(){
   }
   let resta = 5;
   $('retrato').src = fotoChao.src;
-  aviso.hidden = false; fechar.hidden = true;
+  aviso.hidden = false; fechar.hidden = true; $('xis').hidden = true;
   contagem.textContent = "Aguarde " + resta + "s";
   const relogio = setInterval(()=>{
     resta--;
     contagem.textContent = "Aguarde " + resta + "s";
-    if (!resta) { clearInterval(relogio); contagem.textContent = ""; fechar.hidden = false; }
+    if (!resta) { clearInterval(relogio); contagem.textContent = ""; fechar.hidden = false; $('xis').hidden = false; }
   }, 1000);
 }
+$('xis').onclick = () => fechar.click();
 fechar.addEventListener('click', ()=>{ aviso.hidden = true; novoPato(); if (vozAjuda) { vozAjuda.stop(); vozAjuda = null; } });
 
 // ---------- JOGO ----------
@@ -334,6 +342,22 @@ function desenharLegenda(){
     for (const q of l) { g.fillStyle = t >= legenda.tempos[q.i] ? '#ffd21f' : '#fff'; g.fillText(q.p, x, y0 + k * lh); x += q.w + esp; }
   });
 }
+// Nuvens: [posição na largura, posição na altura, tamanho, ritmo]
+const NUVENS = [[.15,.16,1,.11], [.78,.11,.75,.08], [.55,.27,.6,.14], [.25,.50,.8,.07]];
+function desenharNuvens(seg){
+  for (const [fx, fy, tam, ritmo] of NUVENS) {
+    const x = W * fx + Math.sin(seg * ritmo + fx * 9) * 40, y = H * fy, k = tam * escala();
+    for (const [cor, desce] of [['rgba(18,52,77,.07)', 6], ['rgba(255,255,255,.75)', 0]]) {
+      g.fillStyle = cor; g.beginPath();
+      for (const [dx, dy, raio] of [[-34,6,20], [-8,-6,28], [22,0,24], [44,9,16]]) {
+        g.moveTo(x + (dx + raio) * k, y + (dy + desce) * k);
+        g.arc(x + dx * k, y + (dy + desce) * k, raio * k, 0, 7);
+      }
+      g.fill();
+    }
+  }
+}
+
 function quadro(agora){
   const dt = Math.max(0, Math.min((agora - antes) / 1000, .033)); antes = agora;
   const nv = nivel(), e = escala(), raio = 67 * e;
@@ -367,6 +391,7 @@ function quadro(agora){
   }
 
   g.fillStyle = '#8fd3f4'; g.fillRect(0,0,W,H);
+  desenharNuvens(agora / 1000);
   g.fillStyle = '#4f9d45'; g.fillRect(0,chao,W,H-chao);
   // Marca d'água: desenhada antes do pato e da banheira, para ficar atrás deles
   g.save(); g.globalAlpha = OPACIDADE_MARCA; g.textAlign = 'center';
@@ -374,12 +399,21 @@ function quadro(agora){
   g.font = 'bold 30px system-ui, sans-serif'; g.fillText('@pato.donu', W/2, H * .64);
   g.font = 'bold 15px system-ui, sans-serif'; g.fillText('Instagram • TikTok', W/2, H * .64 + 24);
   g.restore();
+  // Sombras no chão: a do pato fica mais forte quanto mais perto do chão
+  const es = escala(), perto = Math.max(0, Math.min(1, pato.y / (chao - 24)));
+  elipse(buracoX, chao + 12 * es, 70 * es, 9 * es, 'rgba(10,45,20,.22)');
+  if (!pato.dentro) elipse(pato.x, chao + 3, (18 + 24 * perto) * es, (4 + 4 * perto) * es, `rgba(10,45,20,${.08 + .2 * perto})`);
   if (pato.dentro) { desenharPato(pato.x, pato.y); desenharBanheira(buracoX); }
   else { desenharBanheira(buracoX); desenharPato(pato.x, pato.y); }
 
   g.fillStyle = '#12344d'; g.textAlign = 'center';
   g.font = 'bold 22px system-ui, sans-serif';
+  g.shadowColor = 'rgba(255,255,255,.9)'; g.shadowOffsetY = 2;
   g.fillText("Acertos: " + pontos + " de " + tentativas, W/2, 38);
+  g.shadowColor = 'transparent'; g.shadowOffsetY = 0;
+  // Versão do jogo: atualize o número a cada mudança
+  g.save(); g.textAlign = 'left'; g.font = '12px system-ui, sans-serif'; g.fillStyle = 'rgba(18,52,77,.75)';
+  g.fillText('v0.145', 8, 16); g.restore();
   g.font = 'bold 26px system-ui, sans-serif';
   if (dica) g.fillText(dica, W/2, H * .4, W - 24);
   desenharLegenda();
