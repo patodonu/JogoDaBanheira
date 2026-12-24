@@ -83,7 +83,13 @@ const FALAS = {
 // ===== Ajustes de som =====
 const VOL = {voz: 1, efeitos: .5, musica: .16};
 const ATRASO_VOZ = 0;     // segundos entre o impacto e a voz
-const TURBO = 1.7;        // quanto a banheira acelera nas tentativas difíceis
+// ===== Dificuldade =====
+const VELOCIDADE = [1, 1.35, 1.6];  // banheira nos níveis 1, 2 e 3
+const VEL_PATO = .4;                // nível 3: pato anda a 40% da velocidade da banheira
+// Final 1 a 4 = nível 1; final 5 a 7 = nível 2; final 8, 9 e 0 = nível 3
+const nivel = () => { const f = (tentativas + 1) % 10; return f === 0 || f >= 8 ? 3 : f >= 5 ? 2 : 1; };
+// Em telas estreitas (celular), pato, banheira e alvo ficam menores
+const escala = () => Math.max(.65, Math.min(1, W / 600));
 const OPACIDADE_MARCA = .65; // transparência do @ no fundo (0 = invisível, 1 = sólido)
 const CENA_MINIMA = 1.6;  // duração mínima do resultado na tela
 
@@ -98,7 +104,7 @@ function ajustar(){
   c.width = W * r; c.height = H * r; g.setTransform(r,0,0,r,0,0);
   if (pato && pato.fim) pato.y = chao - 24; else novoPato();
 }
-function novoPato(){ pato = {y: H * .18, v: 0, caindo: false, fim: 0, passou: 0, dentro: false}; }
+function novoPato(){ pato = {x: W / 2, dir: -dir, y: H * .18, v: 0, caindo: false, fim: 0, passou: 0, dentro: false}; }
 
 // ---------- ÁUDIO ----------
 const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -267,7 +273,7 @@ function mostrarAviso(){
     if (!resta) { clearInterval(relogio); contagem.textContent = ""; fechar.hidden = false; }
   }, 1000);
 }
-fechar.addEventListener('click', ()=>{ aviso.hidden = true; if (vozAjuda) { vozAjuda.stop(); vozAjuda = null; } });
+fechar.addEventListener('click', ()=>{ aviso.hidden = true; novoPato(); if (vozAjuda) { vozAjuda.stop(); vozAjuda = null; } });
 
 // ---------- JOGO ----------
 function encerrarCena(){ pararVoz(); novoPato(); if (tentativas % 10 === 0) mostrarAviso(); }
@@ -288,12 +294,13 @@ function desenharPato(x,y){
   const nova = pato.fim > 0 ? (pato.dentro ? fotoBanho : fotoChao) : null;
   const img = nova && nova.complete && nova.naturalWidth ? nova : foto;
   if (!img.complete || !img.naturalWidth) return;
-  const k = 110 / Math.max(img.naturalWidth, img.naturalHeight);
+  const k = 110 * escala() / Math.max(img.naturalWidth, img.naturalHeight);
   const w = img.naturalWidth * k, h = img.naturalHeight * k;
   g.drawImage(img, x - w/2, y + 24 - h, w, h);
 }
 function desenharBanheira(x){
-  const topo = chao - 34;
+  const topo = chao - 34, e = escala();
+  g.save(); g.translate(x, chao); g.scale(e, e); g.translate(-x, -chao);
   elipse(x-42, chao+12, 9, 9, '#d9a520'); elipse(x+42, chao+12, 9, 9, '#d9a520');
   g.fillStyle = '#fff'; g.strokeStyle = '#5b7f99'; g.lineWidth = 3;
   g.beginPath(); g.moveTo(x-60, topo); g.lineTo(x+60, topo);
@@ -301,6 +308,7 @@ function desenharBanheira(x){
   g.quadraticCurveTo(x-58, chao+10, x-60, topo); g.fill(); g.stroke();
   g.beginPath(); g.roundRect(x-67, topo-7, 134, 11, 5); g.fill(); g.stroke();
   for (const [dx,rr] of [[-52,9],[-39,12],[-25,8],[34,8],[48,11]]) elipse(x+dx, topo-9, rr, rr, '#eefaff');
+  g.restore();
 }
 function desenharLegenda(){
   if (!legenda) return;
@@ -328,19 +336,25 @@ function desenharLegenda(){
 }
 function quadro(agora){
   const dt = Math.max(0, Math.min((agora - antes) / 1000, .033)); antes = agora;
-  // Tentativas terminadas em 8, 9 ou 0 (a partir da 10ª): banheira mais rápida
-  const n = tentativas + 1, dificil = n >= 10 && [8, 9, 0].includes(n % 10);
-  const raio = 65, vel = Math.min(W * .35 + pontos * 25, W * .9) * (dificil ? TURBO : 1);
+  const nv = nivel(), e = escala(), raio = 67 * e;
+  const vel = Math.max(230, W * .35) * (1 + Math.min(pontos * .03, .3)) * VELOCIDADE[nv - 1];
   if (!pato.fim) {
     buracoX += dir * vel * dt;
     if (buracoX > W - raio) { buracoX = W - raio; dir = -1; }
     if (buracoX < raio) { buracoX = raio; dir = 1; }
   }
+  // Nível 3: o pato anda no sentido oposto até ser solto
+  if (nv === 3 && !pato.fim && !pato.caindo) {
+    const borda = 55 * e;
+    pato.x += pato.dir * vel * VEL_PATO * dt;
+    if (pato.x > W - borda) { pato.x = W - borda; pato.dir = -1; }
+    if (pato.x < borda) { pato.x = borda; pato.dir = 1; }
+  }
   if (pato.caindo) {
     pato.v += H * 2.2 * dt; pato.y += pato.v * dt;
     if (pato.y >= chao - 24) {
       pato.caindo = false; tentativas++;
-      pato.dentro = Math.abs(W/2 - buracoX) < raio - 20;
+      pato.dentro = Math.abs(pato.x - buracoX) < 45 * e;
       pato.y = chao - 24;
       if (pato.dentro) { pontos++; seguidos++; } else seguidos = 0;
       if (tocando()) { pararAssobio(); pato.dentro ? efeitoAcerto() : efeitoErro(); }
@@ -360,8 +374,8 @@ function quadro(agora){
   g.font = 'bold 30px system-ui, sans-serif'; g.fillText('@pato.donu', W/2, H * .64);
   g.font = 'bold 15px system-ui, sans-serif'; g.fillText('Instagram • TikTok', W/2, H * .64 + 24);
   g.restore();
-  if (pato.dentro) { desenharPato(W/2, pato.y); desenharBanheira(buracoX); }
-  else { desenharBanheira(buracoX); desenharPato(W/2, pato.y); }
+  if (pato.dentro) { desenharPato(pato.x, pato.y); desenharBanheira(buracoX); }
+  else { desenharBanheira(buracoX); desenharPato(pato.x, pato.y); }
 
   g.fillStyle = '#12344d'; g.textAlign = 'center';
   g.font = 'bold 22px system-ui, sans-serif';
