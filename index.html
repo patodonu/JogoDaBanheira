@@ -33,6 +33,21 @@ canvas{display:block;width:100%;height:100%;touch-action:manipulation;cursor:poi
 #caixa a,#fechar,#xis,#menu button,#menu a{box-shadow:0 4px 8px rgba(18,52,77,.25)}
 #menu img,#caixa img,#toasty{filter:drop-shadow(0 4px 5px rgba(18,52,77,.3))}
 #botoes button{box-shadow:0 3px 7px rgba(18,52,77,.25)}
+#fim{position:fixed;inset:0;overflow:auto;padding:16px;background:rgba(10,30,45,.85);font-family:system-ui,sans-serif}
+#fim[hidden],#continuar[hidden]{display:none}
+#painel{max-width:360px;margin:0 auto;padding:20px;border-radius:16px;background:#fff;color:#12344d;text-align:center}
+#painel h2{margin:0 0 8px}
+#painel input:not([type=checkbox]){box-sizing:border-box;width:100%;margin:4px 0;padding:12px;border:1px solid #89a;border-radius:8px;font-size:16px}
+#painel label{display:flex;gap:8px;text-align:left;font-size:13px;margin:6px 0}
+#painel small{display:block;font-size:12px;opacity:.8}
+#painel button,#painel a,#continuar{display:block;box-sizing:border-box;width:100%;margin:8px 0 0;padding:13px;border:0;border-radius:30px;font:bold 16px system-ui,sans-serif;text-align:center;text-decoration:none;cursor:pointer}
+#painel button:disabled{opacity:.5}
+#salvar,#continuar{background:#12344d;color:#fff}
+#denovo{background:#ffd21f;color:#12344d}
+#painel a{background:#1b7f3b;color:#fff}
+#lista{text-align:left;padding-left:28px}
+#lista li{padding:3px 0;overflow-wrap:anywhere}
+#lista li.eu{font-weight:bold}
 </style>
 </head>
 <body>
@@ -49,10 +64,26 @@ canvas{display:block;width:100%;height:100%;touch-action:manipulation;cursor:poi
     <p>Agora ele vai precisar de uma harmonização facial. Conheça o projeto <b>Harmonização Facial do Pato</b>.</p>
     <a href="https://sites.google.com/view/harmonizao-patodonu" target="_blank" rel="noopener">Ajudar o pato</a>
     <button id="xis" aria-label="Fechar" hidden>×</button>
+    <button id="continuar" hidden>Continuar (faltam 10 tentativas)</button>
     <button id="fechar" hidden>Não quero ajudar o pato</button>
   </div>
 </div>
 <img id="toasty" alt="">
+<div id="fim" hidden role="dialog" aria-modal="true" aria-labelledby="placar">
+  <div id="painel">
+    <h2 id="placar"></h2>
+    <input id="nick" maxlength="30" placeholder="Seu @ do Instagram ou apelido" aria-label="Seu @ ou apelido">
+    <input id="email" type="email" maxlength="120" placeholder="E-mail (opcional)" aria-label="E-mail (opcional)">
+    <label><input id="aceito" type="checkbox">Quero receber novidades do @pato.donu por e-mail.</label>
+    <small>Seu @ ou apelido e seus pontos ficam públicos no ranking. Para apagar seus dados, chame @pato.donu.</small>
+    <button id="salvar">Salvar no ranking</button>
+    <p id="status" aria-live="polite"></p>
+    <h3>Top 10</h3>
+    <ol id="lista"></ol>
+    <button id="denovo">Tentar de novo</button>
+    <a href="https://sites.google.com/view/harmonizao-patodonu" target="_blank" rel="noopener">Ajudar o pato</a>
+  </div>
+</div>
 <div id="menu">
   <img id="capa" alt="Pato de roupão">
   <h1>Pato na banheira</h1>
@@ -272,27 +303,91 @@ function mostrarAviso(){
   }
   let resta = 5;
   $('retrato').src = fotoChao.src;
-  aviso.hidden = false; fechar.hidden = true; $('xis').hidden = true;
+  aviso.hidden = false; fechar.hidden = true; $('xis').hidden = true; $('continuar').hidden = true;
   contagem.textContent = "Aguarde " + resta + "s";
   const relogio = setInterval(()=>{
     resta--;
     contagem.textContent = "Aguarde " + resta + "s";
-    if (!resta) { clearInterval(relogio); contagem.textContent = ""; fechar.hidden = false; $('xis').hidden = false; }
+    if (!resta) { clearInterval(relogio); contagem.textContent = ""; fechar.hidden = false; $('xis').hidden = false; $('continuar').hidden = false; }
   }, 1000);
 }
 $('xis').onclick = () => fechar.click();
 fechar.addEventListener('click', ()=>{ aviso.hidden = true; novoPato(); if (vozAjuda) { vozAjuda.stop(); vozAjuda = null; } });
 
 // ---------- JOGO ----------
-function encerrarCena(){ pararVoz(); novoPato(); if (tentativas % 10 === 0) mostrarAviso(); }
+// ===== Ranking (Firebase) =====
+const FIREBASE = {apiKey:"AIzaSyDWgHqADczDsxFKfmDqihr_EleZKO5RINA", authDomain:"pato-na-banheira.firebaseapp.com",
+  projectId:"pato-na-banheira", appId:"1:291194694312:web:fd9ecc97b43ba1d01c309d"};
+let banco = null;
+function conectar(){
+  if (!banco) banco = (async () => {
+    const base = "https://www.gstatic.com/firebasejs/10.12.2/firebase-";
+    const [app, auth, fs] = await Promise.all([import(base+"app.js"), import(base+"auth.js"), import(base+"firestore.js")]);
+    const a = app.initializeApp(FIREBASE);
+    const {user} = await auth.signInAnonymously(auth.getAuth(a));
+    return {fs, db: fs.getFirestore(a), uid: user.uid};
+  })().catch(e => { banco = null; throw e; });
+  return banco;
+}
+const prazo = p => Promise.race([p, new Promise((_, nao) => setTimeout(() => nao(new Error("sem resposta")), 12000))]);
+
+async function carregarRanking(){
+  const lista = $('lista'); lista.textContent = "Carregando...";
+  try {
+    const {fs, db, uid} = await prazo(conectar());
+    const r = await prazo(fs.getDocs(fs.query(fs.collection(db,"ranking"), fs.orderBy("pontos","desc"), fs.limit(50))));
+    const quando = d => d.data().quando ? d.data().quando.toMillis() : 0;
+    const top = r.docs.sort((a,b) => b.data().pontos - a.data().pontos || quando(a) - quando(b)).slice(0,10);
+    lista.textContent = top.length ? "" : "Ninguém ainda. Seja o primeiro!";
+    for (const d of top) {
+      const li = document.createElement('li');
+      li.textContent = d.data().nick + ": " + d.data().pontos;
+      if (d.id === uid) li.className = "eu";
+      lista.appendChild(li);
+    }
+  } catch (e) { console.error(e); lista.textContent = "Ranking indisponível aqui no momento."; }
+}
+
+$('salvar').onclick = async () => {
+  const nick = $('nick').value.trim(), email = $('email').value.trim(), aceita = $('aceito').checked, st = $('status');
+  if (!nick) { st.textContent = "Escreva seu @ ou apelido."; return; }
+  if (aceita && (!email || !$('email').checkValidity())) { st.textContent = "Confira o e-mail."; return; }
+  lembrar('patoNick', nick); lembrar('patoEmail', email);
+  $('salvar').disabled = true; st.textContent = "Salvando...";
+  try {
+    const {fs, db, uid} = await prazo(conectar());
+    const ref = fs.doc(db,"ranking",uid), antes = await prazo(fs.getDoc(ref));
+    const melhorou = !antes.exists() || pontos > antes.data().pontos;
+    if (melhorou) await prazo(fs.setDoc(ref, {nick, pontos, quando: fs.serverTimestamp()}));
+    if (aceita) await prazo(fs.setDoc(fs.doc(db,"contatos",uid), {email, aceita: true, quando: fs.serverTimestamp()}));
+    st.textContent = melhorou ? "Salvo!" : "Seu recorde de " + antes.data().pontos + " continua no ranking.";
+    if (email && !aceita) st.textContent += " O e-mail só é guardado se você marcar a caixa.";
+    carregarRanking();
+  } catch (e) { console.error(e); st.textContent = "Não deu para salvar. Tente de novo."; $('salvar').disabled = false; }
+};
+
+function mostrarFim(){
+  $('placar').textContent = "Você acertou " + pontos + " de 20!";
+  $('nick').value = lembrar('patoNick'); $('email').value = lembrar('patoEmail');
+  $('status').textContent = ""; $('salvar').disabled = false;
+  const tela = $('fim'); tela.hidden = false; tela.scrollTop = 0;
+  // evita que o toque que pulou a cena acione um botão sem querer
+  tela.style.pointerEvents = 'none'; setTimeout(() => tela.style.pointerEvents = '', 700);
+  carregarRanking();
+}
+$('denovo').onclick = () => { $('fim').hidden = true; $('denovo').blur(); pontos = 0; tentativas = 0; seguidos = 0; novoPato(); };
+$('continuar').onclick = () => $('fechar').click();
+
+function encerrarCena(){ pararVoz(); novoPato(); if (tentativas === 10) mostrarAviso(); else if (tentativas >= 20) mostrarFim(); }
 function soltar(){
+  if (!$('fim').hidden) return;
   if (!aviso.hidden || !$('menu').hidden) return;
   if (pato.fim) { if (pato.passou >= CENA_MINIMA && !pato.semPular) encerrarCena(); return; }  // toque pula uma fala longa
   if (!pato.caindo) { pato.caindo = true; dica = ""; efeitoQueda(); }
 }
 c.addEventListener('pointerdown', soltar);
 addEventListener('keydown', e => {
-  if (e.code !== 'Space' || e.target.closest('button,a')) return;
+  if (e.code !== 'Space' || e.target.closest('button,a,input,label')) return;
   e.preventDefault(); if (!e.repeat) soltar();
 });
 
@@ -409,11 +504,11 @@ function quadro(agora){
   g.fillStyle = '#12344d'; g.textAlign = 'center';
   g.font = 'bold 22px system-ui, sans-serif';
   g.shadowColor = 'rgba(255,255,255,.9)'; g.shadowOffsetY = 2;
-  g.fillText("Acertos: " + pontos + " de " + tentativas, W/2, 38);
+  g.fillText("Acertos: " + pontos + " de " + tentativas + "  •  restam " + (20 - tentativas), W/2, 38);
   g.shadowColor = 'transparent'; g.shadowOffsetY = 0;
   // Versão do jogo: atualize o número a cada mudança
   g.save(); g.textAlign = 'left'; g.font = '12px system-ui, sans-serif'; g.fillStyle = 'rgba(18,52,77,.75)';
-  g.fillText('v0.145', 8, 16); g.restore();
+  g.fillText('v0.146', 8, 16); g.restore();
   g.font = 'bold 26px system-ui, sans-serif';
   if (dica) g.fillText(dica, W/2, H * .4, W - 24);
   desenharLegenda();
