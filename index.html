@@ -134,6 +134,8 @@ const CENA_MINIMA = 1.6;  // duração mínima do resultado na tela
 const $ = id => document.getElementById(id);
 const c = $('c'), g = c.getContext('2d');
 let W, H, chao, antes = 0, pato, buracoX = 0, dir = 1, pontos = 0, tentativas = 0, seguidos = 0;
+let soma = 0; // pontuação em centésimos, para não acumular erro de arredondamento
+const fmt = n => n.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 let dica = "Toque para soltar o pato", legenda = null;
 
 function ajustar(){
@@ -341,7 +343,7 @@ async function carregarRanking(){
     lista.textContent = top.length ? "" : "Ninguém ainda. Seja o primeiro!";
     for (const d of top) {
       const li = document.createElement('li');
-      li.textContent = d.data().nick + ": " + d.data().pontos;
+      li.textContent = d.data().nick + ": " + fmt(d.data().pontos);
       if (d.id === uid) li.className = "eu";
       lista.appendChild(li);
     }
@@ -357,17 +359,18 @@ $('salvar').onclick = async () => {
   try {
     const {fs, db, uid} = await prazo(conectar());
     const ref = fs.doc(db,"ranking",uid), antes = await prazo(fs.getDoc(ref));
-    const melhorou = !antes.exists() || pontos > antes.data().pontos;
-    if (melhorou) await prazo(fs.setDoc(ref, {nick, pontos, quando: fs.serverTimestamp()}));
+    const total = soma / 100;
+    const melhorou = !antes.exists() || total > antes.data().pontos;
+    if (melhorou) await prazo(fs.setDoc(ref, {nick, pontos: total, quando: fs.serverTimestamp()}));
     if (aceita) await prazo(fs.setDoc(fs.doc(db,"contatos",uid), {email, aceita: true, quando: fs.serverTimestamp()}));
-    st.textContent = melhorou ? "Salvo!" : "Seu recorde de " + antes.data().pontos + " continua no ranking.";
+    st.textContent = melhorou ? "Salvo!" : "Seu recorde de " + fmt(antes.data().pontos) + " continua no ranking.";
     if (email && !aceita) st.textContent += " O e-mail só é guardado se você marcar a caixa.";
     carregarRanking();
   } catch (e) { console.error(e); st.textContent = "Não deu para salvar. Tente de novo."; $('salvar').disabled = false; }
 };
 
 function mostrarFim(){
-  $('placar').textContent = "Você acertou " + pontos + " de 20!";
+  $('placar').textContent = "Sua pontuação: " + fmt(soma / 100) + " de 23";
   $('nick').value = lembrar('patoNick'); $('email').value = lembrar('patoEmail');
   $('status').textContent = ""; $('salvar').disabled = false;
   const tela = $('fim'); tela.hidden = false; tela.scrollTop = 0;
@@ -375,7 +378,7 @@ function mostrarFim(){
   tela.style.pointerEvents = 'none'; setTimeout(() => tela.style.pointerEvents = '', 700);
   carregarRanking();
 }
-$('denovo').onclick = () => { $('fim').hidden = true; $('denovo').blur(); pontos = 0; tentativas = 0; seguidos = 0; novoPato(); };
+$('denovo').onclick = () => { $('fim').hidden = true; $('denovo').blur(); pontos = 0; soma = 0; tentativas = 0; seguidos = 0; novoPato(); };
 $('continuar').onclick = () => $('fechar').click();
 
 function encerrarCena(){ pararVoz(); novoPato(); if (tentativas === 10) mostrarAviso(); else if (tentativas >= 20) mostrarFim(); }
@@ -475,7 +478,17 @@ function quadro(agora){
       pato.caindo = false; tentativas++;
       pato.dentro = Math.abs(pato.x - buracoX) < 45 * e;
       pato.y = chao - 24;
+      // Centro da banheira vale 1,00; a borda da área de acerto vale 0,50; fora vale 0
+      const desvio = Math.abs(pato.x - buracoX) / (45 * e);
+      const bonus = nv === 3 ? 1.5 : 1; // rodadas em que pato e banheira se movem
+      pato.ganho = pato.dentro ? Math.round((1 - .5 * desvio) * 100 * bonus) : 0;
+      soma += pato.ganho;
       if (pato.dentro) { pontos++; seguidos++; } else seguidos = 0;
+      if (tocando()) { // "plim" no acerto, "buzz" no erro (volume: 4º número depois da duração)
+        const t = ctx.currentTime;
+        if (pato.dentro) { tom(t, 1319, 1319, .1, .12, 'sine'); tom(t + .07, 1976, 1976, .25, .12, 'sine'); }
+        else tom(t, 140, 100, .25, .07, 'sawtooth');
+      }
       if (tocando()) { pararAssobio(); pato.dentro ? efeitoAcerto() : efeitoErro(); }
       pato.fim = Math.max(CENA_MINIMA, falar(pato.dentro ? "acerto" : "erro") + .3);
     }
@@ -504,11 +517,12 @@ function quadro(agora){
   g.fillStyle = '#12344d'; g.textAlign = 'center';
   g.font = 'bold 22px system-ui, sans-serif';
   g.shadowColor = 'rgba(255,255,255,.9)'; g.shadowOffsetY = 2;
-  g.fillText("Acertos: " + pontos + " de " + tentativas + "  •  restam " + (20 - tentativas), W/2, 38);
+  g.fillText("Pontuação: " + fmt(soma / 100) + "  •  restam " + (20 - tentativas), W/2, 38);
+  if (pato.fim && pato.dentro) g.fillText("+" + fmt(pato.ganho / 100) + ([8, 9, 0].includes(tentativas % 10) ? " (x1,5)" : ""), W/2, 68);
   g.shadowColor = 'transparent'; g.shadowOffsetY = 0;
   // Versão do jogo: atualize o número a cada mudança
   g.save(); g.textAlign = 'left'; g.font = '12px system-ui, sans-serif'; g.fillStyle = 'rgba(18,52,77,.75)';
-  g.fillText('v0.146', 8, 16); g.restore();
+  g.fillText('v0.148', 8, 16); g.restore();
   g.font = 'bold 26px system-ui, sans-serif';
   if (dica) g.fillText(dica, W/2, H * .4, W - 24);
   desenharLegenda();
