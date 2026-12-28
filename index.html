@@ -1,4 +1,18 @@
 <!doctype html>
+<!--
+
+Quack! Opa, dev curioso(a)! Você achou o ralo secreto da banheira.
+
+Spoiler: não tem cheat nem tesouro aqui. Só HTML, canvas, um pato de roupão
+e o sonho de pagar a harmonização facial dele.
+
+A chave do Firebase é pública de propósito: quem guarda o banheiro são as regras.
+Pode olhar à vontade, só não suja a água (nem o ranking).
+
+Já que abriu o capô, ajuda o pato: Pix em pato.donu@gmail.com
+Achou um bug? Conta pra gente: @pato.donu
+
+-->
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
@@ -91,6 +105,8 @@ canvas{display:block;width:100%;height:100%;touch-action:manipulation;cursor:poi
   <a href="https://sites.google.com/view/harmonizao-patodonu" target="_blank" rel="noopener">Ajudar o pato</a>
 </div>
 <script>
+// Easter egg para quem abre o console
+console.log('%c🦆 '+"Quack! Opa, dev curioso(a)! Você achou o ralo secreto da banheira.\n\nSpoiler: não tem cheat nem tesouro aqui. Só HTML, canvas, um pato de roupão\ne o sonho de pagar a harmonização facial dele.\n\nA chave do Firebase é pública de propósito: quem guarda o banheiro são as regras.\nPode olhar à vontade, só não suja a água (nem o ranking).\n\nJá que abriu o capô, ajuda o pato: Pix em pato.donu@gmail.com\nAchou um bug? Conta pra gente: @pato.donu", 'font:14px monospace;color:#b3202c');
 // ===== LEGENDAS: cada áudio tem a sua. Troque o texto pelo que é dito no áudio. =====
 const FALAS = {
   "acerto": {
@@ -350,9 +366,28 @@ async function carregarRanking(){
   } catch (e) { console.error(e); lista.textContent = "Ranking indisponível aqui no momento."; }
 }
 
+// ===== Filtro de apelidos (edite as listas à vontade) =====
+// Bloqueadas em qualquer parte do apelido
+const TRECHOS = ["caralh","krl","porra","buceta","boceta","xoxota","piroca","punhet","foder","foda","fude","merda","bosta",
+  "arrombad","viado","viadinh","bicha","sapatao","traveco","vagabund","vadia","piranha","filhodaputa","fdp","putaria","cuzao",
+  "nazi","hitler","estupr","pedofil","retardad","mongoloid","crioulo"];
+// Bloqueadas só quando são a palavra inteira, para não barrar nomes comuns
+const PALAVRAS = ["cu","puta","puto","pau","rola","corno","macaco","preto","kkk","pqp","vsf","tnc"];
+const repete = w => [...w].map(c => c + "+").join("");
+function apelidoProibido(nick){
+  const troca = {'0':'o','1':'i','3':'e','4':'a','5':'s','7':'t'};
+  const t = nick.toLowerCase().replace(/^@/, '').replace(/[013457]/g, c => troca[c]);
+  const junto = t.replace(/[^a-z]/g, '');
+  const partes = t.split(/[^a-z]+/).concat(junto);
+  return TRECHOS.some(w => new RegExp(repete(w)).test(junto)) ||
+    PALAVRAS.some(w => partes.some(x => new RegExp("^" + repete(w) + "s*$").test(x)));
+}
+
 $('salvar').onclick = async () => {
   const nick = $('nick').value.trim(), email = $('email').value.trim(), aceita = $('aceito').checked, st = $('status');
   if (!nick) { st.textContent = "Escreva seu @ ou apelido."; return; }
+  if (!/^@?[A-Za-z0-9._]{2,30}$/.test(nick)) { st.textContent = "Use só letras sem acento, números, ponto ou _ (sem espaços)."; return; }
+  if (apelidoProibido(nick)) { st.textContent = "Esse apelido não pode. Escolha outro, por favor."; return; }
   if (aceita && (!email || !$('email').checkValidity())) { st.textContent = "Confira o e-mail."; return; }
   lembrar('patoNick', nick); lembrar('patoEmail', email);
   $('salvar').disabled = true; st.textContent = "Salvando...";
@@ -363,7 +398,10 @@ $('salvar').onclick = async () => {
     const melhorou = !antes.exists() || total > antes.data().pontos;
     if (melhorou) await prazo(fs.setDoc(ref, {nick, pontos: total, quando: fs.serverTimestamp()}));
     if (aceita) await prazo(fs.setDoc(fs.doc(db,"contatos",uid), {email, aceita: true, quando: fs.serverTimestamp()}));
-    st.textContent = melhorou ? "Salvo!" : "Seu recorde de " + fmt(antes.data().pontos) + " continua no ranking.";
+    if (!antes.exists()) st.textContent = "Salvo! Você entrou no ranking.";
+    else if (melhorou) st.textContent = "Você quebrou o próprio recorde! 🎉";
+    else if (total === antes.data().pontos) st.textContent = "Você igualou o seu recorde!";
+    else st.textContent = "Você já teve uma pontuação melhor: " + fmt(antes.data().pontos) + ". A maior continua no ranking. Bora superar?";
     if (email && !aceita) st.textContent += " O e-mail só é guardado se você marcar a caixa.";
     carregarRanking();
   } catch (e) { console.error(e); st.textContent = "Não deu para salvar. Tente de novo."; $('salvar').disabled = false; }
@@ -522,7 +560,7 @@ function quadro(agora){
   g.shadowColor = 'transparent'; g.shadowOffsetY = 0;
   // Versão do jogo: atualize o número a cada mudança
   g.save(); g.textAlign = 'left'; g.font = '12px system-ui, sans-serif'; g.fillStyle = 'rgba(18,52,77,.75)';
-  g.fillText('v0.148', 8, 16); g.restore();
+  g.fillText('v0.150', 8, 16); g.restore();
   g.font = 'bold 26px system-ui, sans-serif';
   if (dica) g.fillText(dica, W/2, H * .4, W - 24);
   desenharLegenda();
