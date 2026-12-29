@@ -90,6 +90,8 @@ button:not(:disabled):active,a:active{transform:scale(.94);filter:brightness(.92
 #painel #denovo{padding:12px 26px;font-size:15px}
 #painel #voltar{width:auto;margin:8px auto 0;padding:8px 18px;font-size:13px;background:none;color:#4a5560;text-decoration:underline;box-shadow:none}
 #inicio{position:fixed;left:8px;top:calc(62px + env(safe-area-inset-top,0px));z-index:1;padding:8px 14px;border:0;border-radius:30px;background:rgba(255,255,255,.85);color:#12344d;font:bold 13px system-ui,sans-serif;cursor:pointer;box-shadow:0 3px 7px rgba(18,52,77,.25)}
+#mais[hidden]{display:none!important}
+#painel #mais{background:#eef2f5;color:#12344d}
 </style>
 </head>
 <body>
@@ -125,8 +127,9 @@ button:not(:disabled):active,a:active{transform:scale(.94);filter:brightness(.92
     <small>Seu @ ou apelido e seus pontos ficam públicos no ranking. Para apagar seus dados, chame @pato.donu.</small>
     <button id="salvar">Salvar no ranking</button>
     <p id="status" aria-live="polite"></p>
-    <h3>Top 10</h3>
+    <h3>Ranking</h3>
     <ol id="lista"></ol>
+    <button id="mais" hidden>Ver mais</button>
     <button id="denovo">Jogar novamente</button>
     <button id="voltar">Início</button>
     </div>
@@ -385,19 +388,21 @@ function conectar(){
 const prazo = p => Promise.race([p, new Promise((_, nao) => setTimeout(() => nao(new Error("sem resposta")), 12000))]);
 
 async function carregarRanking(){
-  const lista = $('lista'); lista.textContent = "Carregando...";
+  const lista = $('lista'); lista.textContent = "Carregando..."; $('mais').hidden = true;
   try {
     const {fs, db, uid} = await prazo(conectar());
     const r = await prazo(fs.getDocs(fs.query(fs.collection(db,"ranking"), fs.orderBy("pontos","desc"), fs.limit(50))));
     const quando = d => d.data().quando ? d.data().quando.toMillis() : 0;
-    const top = r.docs.sort((a,b) => b.data().pontos - a.data().pontos || quando(a) - quando(b)).slice(0,10);
+    const top = r.docs.sort((a,b) => b.data().pontos - a.data().pontos || quando(a) - quando(b)).slice(0,50);
     lista.textContent = top.length ? "" : "Ninguém ainda. Seja o primeiro!";
     for (const d of top) {
       const li = document.createElement('li');
       li.textContent = d.data().nick + ": " + fmt(d.data().pontos);
       if (d.id === uid) li.className = "eu";
+      li.hidden = lista.children.length >= 10; // começa mostrando 10
       lista.appendChild(li);
     }
+    $('mais').hidden = top.length <= 10;
   } catch (e) { console.error(e); lista.textContent = "Ranking indisponível aqui no momento."; }
 }
 
@@ -417,6 +422,13 @@ function apelidoProibido(nick){
   return TRECHOS.some(w => new RegExp(repete(w)).test(junto)) ||
     PALAVRAS.some(w => partes.some(x => new RegExp("^" + repete(w) + "s*$").test(x)));
 }
+
+// Cada toque mostra mais 10, até o limite de 50
+$('mais').onclick = () => {
+  const ocultos = [...$('lista').children].filter(li => li.hidden);
+  ocultos.slice(0, 10).forEach(li => li.hidden = false);
+  $('mais').hidden = ocultos.length <= 10;
+};
 
 $('salvar').onclick = async () => {
   const nick = $('nick').value.trim(), email = $('email').value.trim(), aceita = $('aceito').checked, st = $('status');
@@ -631,15 +643,14 @@ function quadro(agora){
   g.shadowColor = 'transparent'; g.shadowOffsetY = 0;
   // Versão do jogo: atualize o número a cada mudança
   g.save(); g.textAlign = 'left'; g.font = '12px system-ui, sans-serif'; g.fillStyle = 'rgba(18,52,77,.75)';
-  g.fillText('v0.152', 8, 16); g.restore();
+  g.fillText('v0.153', 8, 16); g.restore();
   g.font = 'bold 26px system-ui, sans-serif';
   if (dica) g.fillText(dica, W/2, H * .4, W - 24);
   desenharLegenda();
   requestAnimationFrame(quadro);
 }
-// Volta ao menu. A partida fica pausada e continua de onde parou
-$('inicio').onclick = () => { pararVoz(); $('inicio').blur(); $('menu').hidden = false; };
-$('voltar').onclick = () => { $('denovo').click(); $('menu').hidden = false; };
+// Volta ao menu e zera a partida
+$('inicio').onclick = $('voltar').onclick = () => { pararVoz(); $('denovo').click(); $('inicio').blur(); $('menu').hidden = false; };
 $('jogar').onclick = () => { $('menu').hidden = true; $('jogar').blur(); };
 function iniciar(){
   $('mini').src = $('plaquinha').src = MIDIA.img.harmonizacao;
